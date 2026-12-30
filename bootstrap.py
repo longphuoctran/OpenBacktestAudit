@@ -18,6 +18,13 @@ def day_zone(name):
     except (KeyError, ValueError, OSError) as exc:
         raise ValueError(f"unknown time zone: {name}") from exc
 
+def local_date(trade, key, zone):
+    """Date of trade[key] in zone. Without an offset, Python would assume the host's zone."""
+    value = trade[key]
+    if value.utcoffset() is None:
+        raise ValueError(f"trade {key} must have an explicit UTC offset")
+    return value.astimezone(zone).date()
+
 def quantile(ordered, q):
     """Linear interpolation between the closest ranks of an ascending list."""
     position = q * (len(ordered) - 1)
@@ -29,6 +36,7 @@ def day_bootstrap(trades, resamples=10000, confidence=0.95, seed=0, day_timezone
     """Percentile intervals for mean net P&L, resampling whole days with replacement.
 
     Each trade needs timezone-aware "entry" and "exit" datetimes and a "net" number.
+    A datetime without a UTC offset raises ValueError.
     A trade belongs to the calendar date of its exit in day_timezone, because that is
     when its P&L is realized. All trades of a drawn day are kept together, so that
     trades which share one day's market are not treated as independent evidence.
@@ -40,8 +48,8 @@ def day_bootstrap(trades, resamples=10000, confidence=0.95, seed=0, day_timezone
     zone = day_zone(day_timezone)
     by_day, multi_day = defaultdict(list), 0
     for t in trades:
-        day = t["exit"].astimezone(zone).date()
-        multi_day += t["entry"].astimezone(zone).date() != day
+        day = local_date(t, "exit", zone)
+        multi_day += local_date(t, "entry", zone) != day
         by_day[day].append(t["net"])
     # Sorted days and fsum make the result independent of the row order in the file.
     days = [(math.fsum(by_day[d]), len(by_day[d])) for d in sorted(by_day)]
