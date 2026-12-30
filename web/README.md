@@ -46,6 +46,13 @@ Nothing is stored: no cookies, no local storage, no analytics.
 - `node web/check_node.mjs`: twelve synthetic files through the page's Python, compared value by value with the command line.
 - `selfcheck.html` on the built site: the same comparison in a real browser, and a count of the network requests made meanwhile.
 
+The first two run on GitHub for every pull request (`.github/workflows/checks.yml`). That workflow can only read the code and publishes nothing. The third needs a person, before each release:
+
+1. Run `python3 web/build.py`, then `python3 -m http.server --directory _site`.
+2. Open `http://localhost:8000/selfcheck.html` in Chrome and in Safari, and press **Run the comparison**. The result to look for is "All 12 files agree with the command line" and "0 network requests".
+3. Open `http://localhost:8000`, press **Load the synthetic example** and download the report. Page and report should both say +537.80 from 55 trades.
+4. On a phone in the same Wi-Fi, repeat steps 2 and 3 with the computer's own address in place of `localhost`, such as `http://192.168.1.20:8000`. Stop the server afterwards with Ctrl+C, because anyone in that network can open it.
+
 ## Publishing
 
 Nothing is published automatically. In the repository's Settings, under Pages, choose "GitHub Actions" as the source. Then start the "Publish the try page" workflow by hand from the Actions tab. It runs the tests and the comparison first and stops if either fails.
