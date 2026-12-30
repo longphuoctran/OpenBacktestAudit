@@ -68,6 +68,29 @@ The features CSV has one row per feature and candle used by a trade. Required co
 
 Other errors cover invalid or duplicate rows, unknown trades and unusable ledger rows. Availability exactly at the signal time passes. Exit codes match `audit.py`. The check reads declared timestamps only: it cannot detect false declarations, omitted features or leakage inside a calculation, and it does not change the P&L totals.
 
+## Totals split by provenance
+
+`audit.py --provenance` runs both checks and shows how much of the result rests on trades that passed:
+
+```sh
+python3 audit.py examples/mixed_ledger.csv --provenance examples/mixed_features.csv  # exits 1
+```
+
+| Category in the synthetic example | Trades | Net P&L |
+|---|---:|---:|
+| Baseline: ledger-valid P&L before provenance screening | 5 | +85 |
+| Validated: passed both checks | 3 | +19 |
+| Failed: at least one provenance error | 1 | +58 |
+| Unverified: no feature rows | 1 | +8 |
+
+The last three always add up to the baseline, and `reconciliation` confirms it. A trade that both fails and lacks features counts as failed. Trades with warnings stay in their category and are also listed under `with_warnings`, so do not add that line to the others.
+
+Rows that fail the ledger checks are listed with their reasons under `excluded_by_ledger_checks`. Their P&L is not totaled.
+
+With `--bootstrap N`, the section also holds separate intervals for baseline and validated trades, using the same settings. They do not test whether screening improves profitability.
+
+Any failed or unverified trade gives exit code 1, and unreadable input gives 2. Without `--provenance`, output and exit codes are unchanged. Validated P&L is not a corrected strategy result: a failed trade usually means the rule needs fixing and the backtest rerunning.
+
 ## Limitations
 
 The tool cannot independently prove a model lacked lookahead, that the quote was fresh, that each fill was attainable, that sessions were complete, or that any rule is profitable. Drawdown is based on realized exits only and does not model intratrade exposure or margin. Optional R totals represent only trades with declared risk. No statistical significance or walk-forward performance is certified.
