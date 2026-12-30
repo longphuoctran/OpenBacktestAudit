@@ -1,0 +1,4 @@
+trade_id,feature,bar_start,bar_end,available_at,bar_seconds
+demo-1,close_5m,2026-01-05T14:30:00Z,2026-01-05T14:35:00Z,2026-01-05T14:35:00Z,300
+demo-1,prior_day_high,,,2026-01-02T21:00:00Z,
+demo-2,close_5m,2026-01-06T14:30:00Z,2026-01-06T14:35:00Z,2026-01-06T14:35:00Z,300
