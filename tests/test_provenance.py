@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from audit import audit
 from provenance import audit_provenance
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,6 +72,30 @@ class ProvenanceTests(unittest.TestCase):
     def test_asof_understated(self):
         self.assertEqual(self.codes(ledger={"data_asof": "2026-01-05T14:34:59Z"}),
                          {"ASOF_UNDERSTATED": 1})
+
+    def test_ledger_asof_after_signal(self):
+        # Every feature is on time, so only the ledger's own data_asof is wrong.
+        r = self.run_with(ledger={"data_asof": "2026-01-05T14:35:01Z"})
+        self.assertEqual(r["finding_counts"], {"FUTURE_DATA": 1})
+        self.assertEqual(r["trades_failed"], ["demo-1"])
+        self.assertEqual(r["trades_passed"], ["demo-2"])
+
+    def test_future_data_agrees_with_audit(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)/"ledger.csv"
+            text = LEDGER.read_text()
+            late = text.replace("long,2026-01-05T14:35:00Z", "long,2026-01-05T14:35:01Z")
+            self.assertNotEqual(late, text)
+            path.write_text(late)
+            self.assertIn("FUTURE_DATA", audit(path)["finding_counts"])
+            self.assertIn("FUTURE_DATA", audit_provenance(path, CLEAN)["finding_counts"])
+
+    def test_future_data_without_features_is_failed(self):
+        r = self.run_with(ledger={"data_asof": "2026-01-05T14:35:01Z"}, drop=(0, 1))
+        self.assertEqual(r["finding_counts"], {"FUTURE_DATA": 1, "MISSING_PROVENANCE": 1})
+        self.assertEqual(r["trades_failed"], ["demo-1"])
+        self.assertEqual(r["trades_unchecked"], [])
+        self.assertEqual(r["trades_passed"], ["demo-2"])
 
     def test_offsets_are_converted(self):
         self.assertEqual(self.codes(feature={
