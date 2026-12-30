@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import io
 import json
 import math
 from collections import Counter, defaultdict
@@ -24,11 +25,47 @@ def timestamp(value):
         raise ValueError("timestamp must have an explicit UTC offset")
     return t.astimezone(timezone.utc)
 
+def read_csv(path, required):
+    """Return (sha256, [(row number, record)]). Hash and records come from the same bytes.
+
+    A stray quote can swallow the lines after it, so a file is refused when a quote is not
+    closed properly or when a field contains a line break. Otherwise rows could vanish unseen.
+    """
+    raw = Path(path).read_bytes()
+    # strict: a quote left open, or text after a closing quote, is an error.
+    reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
+    headers, records = None, []
+    try:
+        for cells in reader:
+            if any("\n" in cell or "\r" in cell for cell in cells):
+                raise ValueError(f"a field ending on line {reader.line_num} contains a line break; "
+                                 "check for a stray quote")
+            if headers is None:
+                headers = cells
+                missing = required - set(headers)
+                if missing or len(headers) != len(set(headers)):
+                    raise ValueError("missing required columns or repeated headers: "
+                                     + ", ".join(sorted(missing)))
+            elif cells:  # Blank lines are skipped.
+                # None marks a record whose number of fields differs from the header.
+                records.append(dict(zip(headers, cells)) if len(cells) == len(headers) else
+                               {**dict.fromkeys(headers), **dict(zip(headers, cells)), None: cells})
+    except csv.Error as exc:
+        raise ValueError(f"malformed CSV near line {reader.line_num}: {exc}") from exc
+    if headers is None:
+        raise ValueError("missing required columns or repeated headers: " + ", ".join(sorted(required)))
+    return hashlib.sha256(raw).hexdigest(), list(enumerate(records, 2))
+
 def number(value, minimum=None):
     x = float(value)
     if not math.isfinite(x) or (minimum is not None and x < minimum):
         raise ValueError("invalid finite numeric value")
     return x
+
+def total(values):
+    """Exactly rounded, so the order and grouping of trades cannot change a total."""
+    values = list(values)
+    return math.fsum(values) if values else 0
 
 def summarize(trades, drop_best):
     pnl = [t["net"] for t in trades]
@@ -45,12 +82,12 @@ def summarize(trades, drop_best):
     return {
         "valid_trades": len(trades), "wins": wins, "losses": losses,
         "flat": len(pnl)-wins-losses, "win_rate": wins/len(pnl) if pnl else None,
-        "net_pnl": sum(pnl), "double_fee_net": sum(t["net"]-t["fees"] for t in trades),
+        "net_pnl": total(pnl), "double_fee_net": total(t["net"]-t["fees"] for t in trades),
         "without_best_n": drop_best,
-        "without_best_net": sum(sorted(pnl)[:max(0,len(pnl)-drop_best)]),
+        "without_best_net": total(sorted(pnl)[:max(0,len(pnl)-drop_best)]),
         "worst_trade": min(pnl) if pnl else None,
         "closed_trade_drawdown": drawdown, "trades_with_risk": len(r_values),
-        "net_r": sum(r_values) if r_values else None,
+        "net_r": total(r_values) if r_values else None,
     }
 
 def screen(path, features, ledger_sha256, rows, trades, findings, drop_best):
@@ -98,8 +135,10 @@ def screen(path, features, ledger_sha256, rows, trades, findings, drop_best):
     warned = {t["id"]: sorted(warnings[t["id"]]) for t in trades if warnings[t["id"]]}
     full = {"baseline": summarize(trades, drop_best),
             "validated": summarize(groups["validated"], drop_best)}
-    difference = full["baseline"]["net_pnl"] - math.fsum(
-        t["net"] for group in groups.values() for t in group)
+    failed_group, unverified_group = with_reasons("failed"), with_reasons("unverified")
+    # Compare the totals as reported, so rounding in any of them shows up here.
+    difference = math.fsum([full["baseline"]["net_pnl"], -full["validated"]["net_pnl"],
+                            -failed_group["net_pnl"], -unverified_group["net_pnl"]])
     report = {
         "features_sha256": checked["features_sha256"],
         "baseline": {"label": "ledger-valid P&L before provenance screening",
@@ -107,8 +146,8 @@ def screen(path, features, ledger_sha256, rows, trades, findings, drop_best):
         "validated": {"label": "passed both the ledger checks and the provenance checks",
                       **full["validated"],
                       "trade_ids": [t["id"] for t in groups["validated"]]},
-        "failed": with_reasons("failed"),
-        "unverified": with_reasons("unverified"),
+        "failed": failed_group,
+        "unverified": unverified_group,
         "with_warnings": {
             "note": "overlaps the categories above; do not add it to them",
             **brief([t for t in trades if t["id"] in warned]),
@@ -121,7 +160,7 @@ def screen(path, features, ledger_sha256, rows, trades, findings, drop_best):
             "category_trades": sum(map(len, groups.values())),
             "net_pnl_difference": difference,
             "reconciled": len(rows) == len(excluded) + sum(map(len, groups.values()))
-                and math.isclose(difference, 0, abs_tol=0.01)},
+                and abs(difference) < 0.005},  # Equal to the cent.
         "findings": checked["findings"],
         "finding_counts": checked["finding_counts"],
         "limitations": [
@@ -135,85 +174,80 @@ def screen(path, features, ledger_sha256, rows, trades, findings, drop_best):
 
 def audit(path, drop_best=5, bootstrap=0, confidence=0.95, seed=0, day_timezone="UTC",
           provenance=None):
-    path = Path(path)
-    raw = path.read_bytes()
+    sha256, records = read_csv(path, REQUIRED)
+    if not records:
+        raise ValueError("the ledger has no trades")
     findings, trades, seen, rows = [], [], set(), []
     def issue(row, trade_id, code, message, severity="error"):
         findings.append(dict(row=row, trade_id=trade_id, code=code,
                              severity=severity, message=message))
-    with path.open(newline="", encoding="utf-8-sig") as f:
-        reader = csv.DictReader(f)
-        headers = reader.fieldnames or []
-        missing = REQUIRED - set(headers)
-        if missing or len(headers) != len(set(headers)):
-            raise ValueError("missing required columns or repeated headers: " + ", ".join(sorted(missing)))
-        for i, row in enumerate(reader, 2):
-            tid = (row.get("trade_id") or "").strip()
-            rows.append((i, tid))
-            before = len(findings)
-            try:
-                if None in row or any(row.get(k) is None for k in REQUIRED):
-                    raise ValueError("malformed CSV record")
-                if not tid or not (row["symbol"] or "").strip():
-                    raise ValueError("trade_id and symbol are required")
-                if tid in seen:
-                    issue(i, tid, "DUPLICATE_ID", "trade ID has already appeared")
-                seen.add(tid)
-                side = row["side"].strip().lower()
-                if side not in ("long", "short"):
-                    raise ValueError("side must be long or short")
-                sign = 1 if side == "long" else -1
-                data, signal, entry, exit = [timestamp(row[k]) for k in
-                    ("data_asof", "signal_time", "entry_time", "exit_time")]
-                if data > signal:
-                    issue(i, tid, "FUTURE_DATA", "latest declared input occurs after decision")
-                if signal > entry:
-                    issue(i, tid, "EARLY_ENTRY", "entry predates signal")
-                if exit < entry:
-                    issue(i, tid, "EARLY_EXIT", "exit predates entry")
-                if entry == exit:
-                    issue(i, tid, "SAME_TIMESTAMP", "intrabar ordering cannot be established",
-                          "warning")
-                ep, xp = [number(row[k]) for k in ("entry_price", "exit_price")]
-                qty, mult, fees = [number(row[k], 0) for k in ("quantity", "multiplier", "fees")]
-                if qty <= 0 or mult <= 0:
-                    raise ValueError("quantity and multiplier must be positive")
-                gross = sign * (xp - ep) * qty * mult
-                net = gross - fees
-                if not math.isfinite(net):
-                    raise ValueError("P&L overflow")
-                if row.get("reported_net", "").strip():
-                    reported = number(row["reported_net"])
-                    if not math.isclose(net, reported, rel_tol=0, abs_tol=0.01):
-                        issue(i, tid, "PNL_MISMATCH", "reported P&L differs from recalculated P&L")
-                for leg, price, buy in (("entry", ep, side == "long"),
-                                         ("exit", xp, side == "short")):
-                    b, a = row.get(leg+"_bid", "").strip(), row.get(leg+"_ask", "").strip()
-                    if not b and not a:
-                        continue
-                    if not b or not a:
-                        issue(i, tid, "INCOMPLETE_QUOTE", leg+" quote missing bid or ask", "warning")
-                        continue
-                    bid, ask = number(b), number(a)
-                    if bid > ask:
-                        issue(i, tid, "CROSSED_QUOTE", leg+" bid exceeds ask")
-                    elif (buy and price < ask - 1e-8) or (not buy and price > bid + 1e-8):
-                        issue(i, tid, "OPTIMISTIC_FILL", leg+" is better than the stated marketable quote; limit fills require evidence", "warning")
-                risk = None
-                if row.get("initial_risk", "").strip():
-                    risk = number(row["initial_risk"], 0)
-                    if risk <= 0:
-                        raise ValueError("initial_risk must be positive")
-                if any(x["severity"] == "error" for x in findings[before:]):
+    for i, row in records:
+        tid = (row.get("trade_id") or "").strip()
+        rows.append((i, tid))
+        before = len(findings)
+        try:
+            if None in row or any(row.get(k) is None for k in REQUIRED):
+                raise ValueError("malformed CSV record")
+            if not tid or not (row["symbol"] or "").strip():
+                raise ValueError("trade_id and symbol are required")
+            if tid in seen:
+                issue(i, tid, "DUPLICATE_ID", "trade ID has already appeared")
+            seen.add(tid)
+            side = row["side"].strip().lower()
+            if side not in ("long", "short"):
+                raise ValueError("side must be long or short")
+            sign = 1 if side == "long" else -1
+            data, signal, entry, exit = [timestamp(row[k]) for k in
+                ("data_asof", "signal_time", "entry_time", "exit_time")]
+            if data > signal:
+                issue(i, tid, "FUTURE_DATA", "latest declared input occurs after decision")
+            if signal > entry:
+                issue(i, tid, "EARLY_ENTRY", "entry predates signal")
+            if exit < entry:
+                issue(i, tid, "EARLY_EXIT", "exit predates entry")
+            if entry == exit:
+                issue(i, tid, "SAME_TIMESTAMP", "intrabar ordering cannot be established",
+                      "warning")
+            ep, xp = [number(row[k]) for k in ("entry_price", "exit_price")]
+            qty, mult, fees = [number(row[k], 0) for k in ("quantity", "multiplier", "fees")]
+            if qty <= 0 or mult <= 0:
+                raise ValueError("quantity and multiplier must be positive")
+            gross = sign * (xp - ep) * qty * mult
+            net = gross - fees
+            if not math.isfinite(net):
+                raise ValueError("P&L overflow")
+            if row.get("reported_net", "").strip():
+                reported = number(row["reported_net"])
+                if not math.isclose(net, reported, rel_tol=0, abs_tol=0.01):
+                    issue(i, tid, "PNL_MISMATCH", "reported P&L differs from recalculated P&L")
+            for leg, price, buy in (("entry", ep, side == "long"),
+                                     ("exit", xp, side == "short")):
+                b, a = row.get(leg+"_bid", "").strip(), row.get(leg+"_ask", "").strip()
+                if not b and not a:
                     continue
-                trades.append(dict(row=i, id=tid, entry=entry, exit=exit, net=net, fees=fees, risk=risk))
-            except (ValueError, TypeError, AttributeError, OverflowError) as exc:
-                issue(i, tid, "INVALID_RECORD", str(exc))
+                if not b or not a:
+                    issue(i, tid, "INCOMPLETE_QUOTE", leg+" quote missing bid or ask", "warning")
+                    continue
+                bid, ask = number(b), number(a)
+                if bid > ask:
+                    issue(i, tid, "CROSSED_QUOTE", leg+" bid exceeds ask")
+                elif (buy and price < ask - 1e-8) or (not buy and price > bid + 1e-8):
+                    issue(i, tid, "OPTIMISTIC_FILL", leg+" is better than the stated marketable quote; limit fills require evidence", "warning")
+            risk = None
+            if row.get("initial_risk", "").strip():
+                risk = number(row["initial_risk"], 0)
+                if risk <= 0:
+                    raise ValueError("initial_risk must be positive")
+            if any(x["severity"] == "error" for x in findings[before:]):
+                continue
+            trades.append(dict(row=i, id=tid, entry=entry, exit=exit, net=net, fees=fees, risk=risk))
+        except (ValueError, TypeError, AttributeError, OverflowError) as exc:
+            issue(i, tid, "INVALID_RECORD", str(exc))
     # Do not count identified duplicate IDs at all, even if the first row appeared valid.
     duplicate_ids = {f["trade_id"] for f in findings if f["code"] == "DUPLICATE_ID"}
     trades = [t for t in trades if t["id"] not in duplicate_ids]
     result = {
-        "sha256": hashlib.sha256(raw).hexdigest(),
+        "sha256": sha256,
         **summarize(trades, drop_best),
         "findings": findings,
         "finding_counts": dict(Counter(x["code"] for x in findings)),
@@ -259,15 +293,14 @@ def main():
     try:
         result = audit(args.csv, args.drop_best, args.bootstrap, args.confidence,
                        args.seed, args.day_timezone, args.provenance)
-    except (OSError, ValueError) as exc:
+        text = json.dumps(result, indent=2, allow_nan=False)
+    except (OSError, ValueError, OverflowError) as exc:
         p.exit(2, f"Audit failed: {exc}\n")
-    except csv.Error as exc:
-        if args.provenance is None:
-            raise  # Unchanged behavior when provenance is not requested.
-        p.exit(2, f"Audit failed: {exc}\n")
-    print(json.dumps(result, indent=2, allow_nan=False))
-    found = result["findings"] + result.get("provenance", {}).get("findings", [])
-    return int(any(f["severity"] == "error" for f in found))
+    print(text)
+    split = result.get("provenance")
+    found = result["findings"] + (split["findings"] if split else [])
+    return int(any(f["severity"] == "error" for f in found)
+               or bool(split and not split["reconciliation"]["reconciled"]))
 
 if __name__ == "__main__":
     raise SystemExit(main())
