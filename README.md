@@ -44,6 +44,7 @@ The features CSV has one row per feature and candle used by a trade. Required co
 | INCOMPLETE_CANDLE | The candle closed after the signal |
 | FUTURE_FEATURE | The feature became available after the signal |
 | AVAILABLE_BEFORE_CLOSE | Declared availability is earlier than the candle's close |
+| FUTURE_DATA | The ledger's data_asof is after the signal, as in `audit.py` |
 | ASOF_UNDERSTATED | The feature arrived after the ledger's data_asof |
 | MISSING_PROVENANCE | The trade has no feature rows, so it was not checked |
 | BAR_LENGTH_MISMATCH | Warning: candle length differs from bar_seconds |
