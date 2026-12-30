@@ -1,0 +1,24 @@
+Other software on this site
+===========================
+
+OpenBacktestAudit itself is under the MIT license (LICENSE.txt). The files in python/ are other
+projects' work, copied without changes. web/build.py names the exact versions and checks their hashes.
+
+Pyodide 314.0.8 (python/pyodide.*, python/python_stdlib.zip, python/pyodide-lock.json)
+  Python for the browser, by the Pyodide contributors and Mozilla.
+  Mozilla Public License 2.0: https://www.mozilla.org/MPL/2.0/
+  Source: https://github.com/pyodide/pyodide/tree/314.0.8
+
+  It contains CPython 3.14 and its standard library, copyright Python Software Foundation.
+  PSF License Agreement: https://docs.python.org/3.14/license.html
+  That page also lists the licenses of the software built into Python.
+  It is compiled with Emscripten (MIT / University of Illinois): https://github.com/emscripten-core/emscripten
+
+tzdata 2026.6 (python/tzdata.zip)
+  Time zones for Python, by the Python Software Foundation. The zone data is in the public domain.
+  Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+  Source: https://github.com/python/tzdata
+
+Idea: overfit-audit (MIT, https://github.com/javadzareei/overfit-audit) has a page that runs its Python
+in the browser with Pyodide and starts the worker from a blob, so that the page's security policy
+covers it. This page follows that approach. Its code was written separately.
