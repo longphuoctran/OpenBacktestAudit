@@ -1,0 +1,40 @@
+name: Plan
+description: A task for a person or an AI. Work starts after someone comments "Plan approved".
+title: "Plan: "
+body:
+  - type: markdown
+    attributes:
+      value: This repository is public. Do not include market data, real trades, private strategy rules or keys.
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should be true when this is done?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: How we will know it works
+      description: The test, number or example that proves it.
+    validations:
+      required: true
+  - type: input
+    id: cost
+    attributes:
+      label: Cost
+      description: Item, amount and renewal. Write "none" if it is free.
+      value: none
+    validations:
+      required: true
+  - type: textarea
+    id: limits
+    attributes:
+      label: Out of scope
+      description: What must not change.

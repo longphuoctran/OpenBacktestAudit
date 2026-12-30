@@ -8,7 +8,7 @@ The page runs `audit.py`, `bootstrap.py` and `provenance.py` unchanged, in Pytho
 |---|---|
 | Reported in your file | Sum of the `reported_net` column over all rows, repeated and faulty ones included. Not checked. Shows "not given" if no row has an amount, and says how many rows do. |
 | Original | `net_pnl` of `audit.py`: recalculated, without rows that have errors and without repeated IDs |
-| Failed, unverified, validated P&L | `audit.py --provenance`, which is [pull request #3](https://github.com/longphuoctran/OpenBacktestAudit/pull/3). Shown only when the switch below says so. |
+| Failed, unverified, validated P&L | `audit.py --provenance`. Shown only when the switch below says so. |
 | Trades and reasons | The findings of `audit.py` and `provenance.py`, each with its code |
 | Fees at 1 and 2 times | `net_pnl` and `double_fee_net` of `audit.py`. Other levels lie on the line through these two. |
 | Win rate, drawdown, best trades left out, intervals | `audit.py` |
@@ -21,10 +21,10 @@ Without a feature file no trade is called validated.
 `settings.js` has one switch, `PROVENANCE`:
 
 - `"off"`: no feature file can be chosen.
-- `"findings"` (now): `provenance.py` lists failed and unverified trades. Validated P&L is shown as waiting for review.
-- `"totals"`: `audit.py --provenance` also gives validated P&L. The build stops if `audit.py` does not have that option.
+- `"findings"`: `provenance.py` lists failed and unverified trades. Validated P&L is shown as waiting for review.
+- `"totals"` (now): `audit.py --provenance` also gives validated P&L. The build stops if `audit.py` does not have that option.
 
-Change it to `"totals"` after pull request #3 has been independently reviewed and merged.
+To hide validated P&L again, change it back to `"findings"`.
 
 ## What the page loads
 

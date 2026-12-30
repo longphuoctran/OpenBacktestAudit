@@ -151,14 +151,15 @@ def audit(path, drop_best=5, bootstrap=0, confidence=0.95, seed=0, day_timezone=
             tid = (row.get("trade_id") or "").strip()
             rows.append((i, tid))
             before = len(findings)
+            # Before any other check, so a broken copy still marks the ID as repeated.
+            if tid and tid in seen:
+                issue(i, tid, "DUPLICATE_ID", "trade ID has already appeared")
+            seen.add(tid)
             try:
                 if None in row or any(row.get(k) is None for k in REQUIRED):
                     raise ValueError("malformed CSV record")
                 if not tid or not (row["symbol"] or "").strip():
                     raise ValueError("trade_id and symbol are required")
-                if tid in seen:
-                    issue(i, tid, "DUPLICATE_ID", "trade ID has already appeared")
-                seen.add(tid)
                 side = row["side"].strip().lower()
                 if side not in ("long", "short"):
                     raise ValueError("side must be long or short")

@@ -115,6 +115,21 @@ class BadInputTests(unittest.TestCase):
         self.assertEqual({f["trade_id"] for f in r["findings"]}, {"a"})
         self.assertEqual((r["valid_trades"], r["net_pnl"]), (1, 8))
 
+    def test_a_broken_copy_of_a_repeated_id_leaves_out_the_good_one(self):
+        head, good, other = table(TRADE, [{}, {"trade_id": "b"}])
+        no_symbol = table(TRADE, [{"symbol": ""}])[1]
+        for name, broken in (("no symbol", no_symbol), ("too few fields", good[:5]), ("too many", good + ["extra"])):
+            for order in ([broken, good], [good, broken]):
+                with self.subTest(broken=name, broken_first=order[0] is broken):
+                    r = audit(self.write([head, *order, other]))
+                    self.assertEqual(r["finding_counts"], {"DUPLICATE_ID": 1, "INVALID_RECORD": 1})
+                    self.assertEqual((r["valid_trades"], r["net_pnl"]), (1, 8))
+
+    def test_rows_without_an_id_are_not_repeats_of_each_other(self):
+        r = audit(self.trades({"trade_id": ""}, {"trade_id": " "}, {}))
+        self.assertEqual(r["finding_counts"], {"INVALID_RECORD": 2})
+        self.assertEqual(r["valid_trades"], 1)
+
     def test_spaces_around_an_id_do_not_hide_a_repeat(self):
         r = audit(self.trades({}, {"trade_id": " a "}))
         self.assertEqual((set(r["finding_counts"]), r["valid_trades"]), ({"DUPLICATE_ID"}, 0))
