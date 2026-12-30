@@ -50,7 +50,11 @@ def audit_provenance(ledger_path, features_path):
                 raise ValueError("trade_id is required")
             if ids[tid] > 1:
                 raise ValueError("trade ID is repeated, so its decision time is ambiguous")
-            decisions[tid] = (timestamp(row["signal_time"]), timestamp(row["data_asof"]))
+            signal, asof = timestamp(row["signal_time"]), timestamp(row["data_asof"])
+            decisions[tid] = (signal, asof)
+            if asof > signal:
+                issue("ledger", i, tid, None, "FUTURE_DATA",
+                      "ledger's data_asof is after the signal time")
         except (ValueError, OverflowError) as exc:
             issue("ledger", i, tid, None, "UNUSABLE_LEDGER_ROW", str(exc))
 
@@ -116,15 +120,17 @@ def audit_provenance(ledger_path, features_path):
             issue("ledger", i, tid, None, "MISSING_PROVENANCE",
                   "no feature rows, so this trade was not checked")
 
-    failed = {f["trade_id"] for f in findings if f["severity"] == "error"}
-    unchecked = {f["trade_id"] for f in findings if f["code"] == "MISSING_PROVENANCE"}
+    # A trade with a known error is failed, even if its features are also missing.
+    failed = {f["trade_id"] for f in findings
+              if f["severity"] == "error" and f["code"] != "MISSING_PROVENANCE"}
+    unchecked = {f["trade_id"] for f in findings if f["code"] == "MISSING_PROVENANCE"} - failed
     return {
         "ledger_sha256": ledger_hash,
         "features_sha256": features_hash,
         "ledger_rows": len(ledger_rows),
         "feature_rows": len(feature_rows),
-        "trades_passed": sorted(set(decisions) - failed),
-        "trades_failed": sorted((set(ids) & failed) - unchecked),
+        "trades_passed": sorted(set(decisions) - failed - unchecked),
+        "trades_failed": sorted(set(ids) & failed),
         "trades_unchecked": sorted(unchecked),
         "findings": findings,
         "finding_counts": dict(Counter(f["code"] for f in findings)),
