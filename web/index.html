@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try OpenBacktestAudit</title>
+<meta name="description" content="Check a backtest's trades for lookahead, unfinished candles, doubtful fills and fee risk. The files stay on your computer.">
+<!-- The browser refuses every connection that this line does not allow: only this site itself. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src blob:; connect-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="try.css">
+<script type="module" src="try.js"></script>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <p class="brand">OpenBacktestAudit</p>
+    <h1>Can you trust this backtest?</h1>
+    <p class="lead">Give it the list of trades. It checks each one for data from the future, unfinished candles,
+      prices you could not have had, and fees that eat the profit.</p>
+    <p class="actions"><button type="button" id="example" class="primary">Load the synthetic example</button>
+      <a href="#own">or use your own file</a></p>
+  </div>
+</header>
+
+<main class="wrap">
+  <p class="private"><strong>Your files stay on this computer.</strong> They are read and checked inside this browser
+    tab. Nothing is uploaded, there is no account, and the page has no tracking or cookies.
+    <a href="#requests">What this page does load</a></p>
+
+  <form id="own">
+    <h2>Check your own trades</h2>
+    <div class="files">
+      <p><label for="trades">Trade file (CSV)</label>
+        <input type="file" id="trades" accept=".csv,text/csv,text/plain" required></p>
+      <p id="features-field"><label for="features">Feature file (CSV, optional)</label>
+        <input type="file" id="features" accept=".csv,text/csv,text/plain" aria-describedby="features-hint">
+        <span class="hint" id="features-hint">Says which candles and inputs each signal used. Without it, no trade
+          can be called validated.</span></p>
+    </div>
+    <details>
+      <summary>Which columns the files need</summary>
+      <p><strong>Trade file, required:</strong> trade_id, symbol, side (long or short), data_asof, signal_time,
+        entry_time, exit_time, entry_price, exit_price, quantity, multiplier, fees.</p>
+      <p><strong>Trade file, optional:</strong> reported_net, initial_risk, entry_bid, entry_ask, exit_bid, exit_ask.</p>
+      <p><strong>Feature file, required:</strong> trade_id, feature, available_at, bar_start, bar_end.
+        <strong>Optional:</strong> bar_seconds.</p>
+      <p>Times need a date and an offset, such as 2026-01-05T14:35:00Z or 2026-01-05T09:35:00-05:00.
+        data_asof is when the last input became available, not when its candle opened.</p>
+      <p>Look at a sample: <a href="examples/try_page_trades.csv" download>example trades</a>,
+        <a href="examples/try_page_features.csv" download>example features</a>.</p>
+    </details>
+    <details>
+      <summary>Settings</summary>
+      <div class="settings">
+        <p><label for="zone">A trading day follows the calendar in</label>
+          <select id="zone">
+            <option value="UTC">UTC</option>
+            <option value="America/New_York">New York</option>
+            <option value="America/Chicago">Chicago</option>
+            <option value="Europe/London">London</option>
+            <option value="Europe/Berlin">Berlin</option>
+            <option value="Asia/Kolkata">Mumbai</option>
+            <option value="Asia/Hong_Kong">Hong Kong</option>
+            <option value="Asia/Tokyo">Tokyo</option>
+            <option value="Australia/Sydney">Sydney</option>
+          </select></p>
+        <p><label for="confidence">Interval level</label>
+          <select id="confidence"><option value="0.9">90%</option><option value="0.95" selected>95%</option>
+            <option value="0.99">99%</option></select></p>
+        <p><label for="redraws">Bootstrap redraws</label>
+          <input type="number" id="redraws" min="1000" max="100000" step="1000" value="10000" required></p>
+        <p><label for="seed">Random seed</label>
+          <input type="number" id="seed" step="1" value="0" required></p>
+        <p><label for="best">Best trades to leave out</label>
+          <input type="number" id="best" min="0" step="1" value="5" required></p>
+      </div>
+    </details>
+    <p><button type="submit">Check my trades</button></p>
+  </form>
+
+  <p id="status" role="status" hidden></p>
+  <p><button type="button" id="stop" hidden>Stop</button></p>
+
+  <section id="answer" aria-labelledby="answer-title" hidden>
+    <h2 id="answer-title" tabindex="-1"></h2>
+    <p id="answer-sub"></p>
+    <div id="pnl" class="bars"></div>
+    <p id="pnl-note" class="hint"></p>
+
+    <section aria-labelledby="trades-title">
+      <h3 id="trades-title">Failed and unverified trades</h3>
+      <p id="trades-sum"></p>
+      <p id="filters" class="filters"></p>
+      <div class="scroll"><table id="trade-table">
+        <thead><tr><th scope="col">Trade</th><th scope="col">Result</th><th scope="col">Why</th></tr></thead>
+        <tbody></tbody></table></div>
+      <p id="trade-more" class="hint"></p>
+    </section>
+
+    <div class="pair">
+      <section aria-labelledby="future-title">
+        <h3 id="future-title">Lookahead and unfinished candles</h3>
+        <dl id="future"></dl>
+        <p class="cannot" id="future-limit"></p>
+      </section>
+      <section aria-labelledby="fills-title">
+        <h3 id="fills-title">Bid and ask fills</h3>
+        <dl id="fills"></dl>
+        <p class="cannot" id="fills-limit"></p>
+      </section>
+    </div>
+
+    <section aria-labelledby="fees-title">
+      <h3 id="fees-title">If fees were higher</h3>
+      <div class="scroll"><table id="fees"></table></div>
+      <p id="fees-note" class="hint"></p>
+    </section>
+
+    <section aria-labelledby="perf-title">
+      <h3 id="perf-title">Win rate, drawdown and range of luck</h3>
+      <div class="scroll"><table id="perf"></table></div>
+      <div id="intervals" class="bars"></div>
+      <p id="intervals-note" class="hint"></p>
+    </section>
+
+    <section aria-labelledby="keep-title">
+      <h3 id="keep-title">Keep the report</h3>
+      <p class="actions"><button type="button" id="save-report">Download the report (text)</button>
+        <button type="button" id="save-data">Download all data (JSON)</button></p>
+      <p>The same audit on your own computer, from the project's folder:</p>
+      <pre id="commands"></pre>
+      <p class="hint" id="version"></p>
+    </section>
+
+    <section aria-labelledby="limits-title">
+      <h3 id="limits-title">What this audit cannot tell you</h3>
+      <ul id="limits"></ul>
+    </section>
+  </section>
+</main>
+
+<footer id="requests">
+  <div class="wrap">
+    <h2>What this page loads</h2>
+    <p>Only its own files, all from this site: the page, the project's Python programs, the example, and
+      <a href="https://pyodide.org">Pyodide</a>, which is Python built for the browser. That is about 13 MB the first time.
+      The browser is told to refuse connections to any other site, and the part that reads your files gives up its
+      network functions before it opens them.</p>
+    <p>Like any website, the host sees your internet address when the page loads. It never receives your files, their names
+      or the results. You can test it: load the example, go offline, then check your own file.</p>
+    <p><a href="selfcheck.html">Compare this page with the command line</a> ·
+      <a href="https://github.com/longphuoctran/OpenBacktestAudit">Source code (MIT)</a> ·
+      <a href="THIRD_PARTY.txt">Other software used</a></p>
+    <p>A research tool, not investment advice.</p>
+  </div>
+</footer>
+</body>
+</html>

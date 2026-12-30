@@ -1,0 +1,2 @@
+trade_id,symbol,side,data_asof,signal_time,entry_time,exit_time,entry_price,exit_price,quantity,multiplier,reported_net,entry_bid,entry_ask,exit_bid,exit_ask
+a,SYNTH,long,2026-01-05T14:35:00Z,2026-01-05T14:35:00Z,2026-01-05T14:36:00Z,2026-01-05T15:00:00Z,100,101,1,10,8,,,,

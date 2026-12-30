@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compare the page with the command line</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src blob:; connect-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="try.css">
+<script type="module" src="selfcheck.js"></script>
+</head>
+<body>
+<header><div class="wrap">
+  <p class="brand"><a href="index.html">OpenBacktestAudit</a></p>
+  <h1>Compare the page with the command line</h1>
+  <p class="lead">When this site was built, the command line audited each synthetic file below. This page now audits
+    the same files in your browser and compares every value.</p>
+  <p class="actions"><button type="button" id="go" class="primary">Run the comparison</button></p>
+</div></header>
+<main class="wrap">
+  <p id="status" role="status" hidden></p>
+  <div class="scroll"><table id="results" hidden>
+    <thead><tr><th scope="col">Synthetic file</th><th scope="col">Exit code</th><th scope="col">Values compared</th><th scope="col">Result</th></tr></thead>
+    <tbody></tbody></table></div>
+  <p class="hint">Counts, codes and text must be equal. Decimal numbers may differ by one part in a billion, because Python versions
+    before 3.12 add up decimals slightly differently.</p>
+</main>
+</body>
+</html>

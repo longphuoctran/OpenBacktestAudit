@@ -12,6 +12,18 @@ python3 -m unittest discover -s tests -v
 
 The included CSVs are entirely synthetic. No market data, proprietary rules, actual trades or credentials are included.
 
+## Try it in a browser
+
+`web/` holds the "Try OpenBacktestAudit" page. It runs the Python files of this repository inside the visitor's browser and shows the result as a dashboard with a downloadable report. Trade files are not uploaded.
+
+```sh
+python3 web/build.py                       # makes _site/, downloads Python for the browser once
+python3 -m http.server --directory _site   # then open http://localhost:8000
+node web/check_node.mjs                    # optional: compares the page's Python with the command line
+```
+
+[web/README.md](web/README.md) explains how each number is worked out, what the page loads, how to publish it and what it cannot show.
+
 ## What it checks
 
 - Duplicate trade IDs; malformed fields and nonfinite numbers.
