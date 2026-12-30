@@ -1,12 +1,16 @@
 import csv
 import json
+import os
 import random
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
-from datetime import datetime, timedelta, timezone
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
+from unittest import mock
 from audit import audit
 from bootstrap import day_bootstrap, quantile
 
@@ -17,6 +21,21 @@ START = datetime(2026, 1, 5, 15, tzinfo=timezone.utc)
 def trade(day, net, minutes=0):
     entry = START + timedelta(days=day, minutes=minutes)
     return dict(entry=entry, exit=entry + timedelta(minutes=10), net=net)
+
+class NoOffset(tzinfo):
+    """A tzinfo that gives no offset, which Python also treats as host time."""
+    def utcoffset(self, when):
+        return None
+
+@contextmanager
+def host_zone(name):
+    """Run as if the computer were set to this time zone."""
+    try:
+        with mock.patch.dict(os.environ, TZ=name):
+            time.tzset()
+            yield
+    finally:
+        time.tzset()
 
 def width(interval):
     return interval[1] - interval[0]
@@ -95,6 +114,30 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(day_bootstrap(trades, 1000)["days_with_trades"], 3)
         self.assertEqual(day_bootstrap(trades, 1000, day_timezone="America/New_York")
                          ["days_with_trades"], 2)
+    def test_missing_offset_is_rejected(self):
+        for key in ("entry", "exit"):
+            for zone in (None, NoOffset()):
+                bad = trade(1, 3)
+                bad[key] = bad[key].replace(tzinfo=zone)
+                for trades in ([bad], [trade(0, 5), bad]):
+                    with self.subTest(key=key, zone=zone, trades=len(trades)):
+                        with self.assertRaisesRegex(ValueError, f"trade {key} must have"):
+                            day_bootstrap(trades, 1000)
+    @unittest.skipUnless(hasattr(time, "tzset"), "needs time.tzset")
+    def test_host_time_zone_does_not_matter(self):
+        # 01:00 and 18:00 UTC share a UTC day but fall on two days in Denver.
+        aware = [trade(0, 5, -14*60), trade(0, 3, 3*60)]
+        naive = [dict(t, entry=t["entry"].replace(tzinfo=None),
+                      exit=t["exit"].replace(tzinfo=None)) for t in aware]
+        results = []
+        for host in ("UTC", "America/Denver"):
+            with self.subTest(host), host_zone(host):
+                results.append([day_bootstrap(aware, 1000, day_timezone=z)
+                                for z in ("UTC", "America/Denver")])
+                with self.assertRaises(ValueError):
+                    day_bootstrap(naive, 1000)
+        self.assertEqual(results[0], results[1])
+        self.assertEqual([b["days_with_trades"] for b in results[0]], [1, 2])
     def test_overnight_trade_counts_on_exit_day(self):
         held = dict(entry=START, exit=START + timedelta(days=1), net=7)
         b = day_bootstrap([held, trade(1, 3)], 1000)
