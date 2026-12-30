@@ -45,13 +45,35 @@ Trades on one day often win or lose together because they share one market. Draw
 
 The interval assumes that days are independent and that future days resemble past ones. It does not model streaks across days, count days without trades, include excluded rows, or correct for trying many strategies and reporting the best. An interval above zero is not proof of an edge. With few days, percentile intervals tend to be too narrow.
 
+## Feature provenance check
+
+`provenance.py` checks each signal's inputs against candle close and availability times:
+
+```sh
+python3 provenance.py examples/clean.csv examples/features_clean.csv
+python3 provenance.py examples/clean.csv examples/features_lookahead.csv  # exits 1
+```
+
+The features CSV has one row per feature and candle used by a trade. Required columns: trade_id, feature, available_at, bar_start, bar_end. Leave both bar columns blank for inputs without a candle, such as a scheduled release. Optional: bar_seconds. Timestamps need an explicit offset.
+
+| Code | Meaning |
+|---|---|
+| INCOMPLETE_CANDLE | The candle closed after the signal |
+| FUTURE_FEATURE | The feature became available after the signal |
+| AVAILABLE_BEFORE_CLOSE | Declared availability is earlier than the candle's close |
+| FUTURE_DATA | The ledger's data_asof is after the signal, as in `audit.py` |
+| ASOF_UNDERSTATED | The feature arrived after the ledger's data_asof |
+| MISSING_PROVENANCE | The trade has no feature rows, so it was not checked |
+| BAR_LENGTH_MISMATCH | Warning: candle length differs from bar_seconds |
+
+Other errors cover invalid or duplicate rows, unknown trades and unusable ledger rows. Availability exactly at the signal time passes. Exit codes match `audit.py`. The check reads declared timestamps only: it cannot detect false declarations, omitted features or leakage inside a calculation, and it does not change the P&L totals.
+
 ## Limitations
 
 The tool cannot independently prove a model lacked lookahead, that the quote was fresh, that each fill was attainable, that sessions were complete, or that any rule is profitable. Drawdown is based on realized exits only and does not model intratrade exposure or margin. Optional R totals represent only trades with declared risk. No statistical significance or walk-forward performance is certified.
 
 ## Roadmap
 
-- Validate timestamped feature provenance against candle end times.
 - Cross-check fills with appropriately licensed, user-supplied quotes.
 - Add walk-forward audit interfaces and multiple-testing adjustments.
 - Support session dates that cross midnight in the whole-day bootstrap.
