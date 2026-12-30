@@ -74,7 +74,8 @@ thead th { color: var(--soft); font-size: 14px; font-weight: 600; }
 tbody th { font-weight: 600; overflow-wrap: anywhere; }
 td p { margin: 0 0 4px; }
 #trade-table th:first-child { width: 22%; }
-#trade-table small { display: block; font-weight: 400; color: var(--soft); }
+#trade-table small { font-weight: 400; color: var(--soft); }
+#trade-table th small { display: block; }
 #fees td, #perf td, #fees th + th, #perf th + th { text-align: right; font-variant-numeric: tabular-nums; }
 code { font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
 .badge { white-space: nowrap; font-weight: 600; }

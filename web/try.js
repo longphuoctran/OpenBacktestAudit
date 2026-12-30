@@ -129,7 +129,7 @@ const STATUS = {
   excluded: ["✕", "Left out", "Error in the trade file, so it is in no total"],
   failed: ["✕", "Failed", "An input was not available in time, or its record is wrong"],
   unverified: ["?", "Unverified", "No inputs are declared"],
-  unmatched: ["?", "No such trade", "The feature file names a trade that is not in the trade file"],
+  unmatched: ["?", "No such trade", "This feature row has no trade ID, or one that is not in the trade file"],
   warning: ["!", "Warning", "Counted, but look at it"],
 };
 
@@ -163,8 +163,9 @@ function showTrades(view, only = null) {
     why.append(...t.reasons.map((r) => {
       const p = el("p", r.plain + " ");
       if (r.feature) p.append("Input: ", el("bdi", r.feature), ". ");
-      if (["INVALID_RECORD", "UNUSABLE_LEDGER_ROW"].includes(r.code)) p.append(el("bdi", `${r.detail}. `));
+      if (r.detail) p.append("(", el("bdi", r.detail), ") ");
       p.append(el("code", r.code));
+      if (r.file === "features") p.append(el("small", ` feature file row ${r.rows.join(", ")}`));
       return p;
     }));
     tr.append(id, state, why);

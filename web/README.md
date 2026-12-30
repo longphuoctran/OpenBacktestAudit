@@ -36,6 +36,8 @@ Three things keep files on the visitor's computer:
 2. The page's Content-Security-Policy makes the browser refuse connections to any other site. The worker is started from a blob, so the policy covers it too.
 3. The worker removes its network functions after loading and before it takes a file.
 
+`THIRD_PARTY.txt` lists the other software in those files, and `licenses/` holds the full license texts. The build copies both to the site. Changing the Pyodide or time zone version means checking that list again.
+
 Nothing is stored: no cookies, no local storage, no analytics.
 
 ## Checks

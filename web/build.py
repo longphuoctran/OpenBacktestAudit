@@ -131,6 +131,7 @@ def build():
         shutil.copy(ROOT/name, SITE/"app"/name)
     shutil.copy(WEB/"adapter.py", SITE/"app/adapter.py")
     shutil.copy(ROOT/"LICENSE", SITE/"LICENSE.txt")
+    shutil.copytree(WEB/"licenses", SITE/"licenses")
     for path in {p for _, ledger, features, _ in CASES for p in (ledger, features) if p}:
         shutil.copy(ROOT/path, SITE/path)
     with tarfile.open(fileobj=io.BytesIO(runtime)) as archive:

@@ -47,6 +47,9 @@ CODES = {
     "MISSING_PROVENANCE": ("records", "No inputs are declared for this trade, so nothing was checked."),
 }
 
+# Codes whose message says more than the explanation above, such as which price or what was wrong.
+DETAILED = {"OPTIMISTIC_FILL", "CROSSED_QUOTE", "INCOMPLETE_QUOTE", "INVALID_RECORD", "UNUSABLE_LEDGER_ROW"}
+
 
 def command(program, argv):
     """Run a program's main() as the command line would. Returns its exit code and output."""
@@ -107,46 +110,54 @@ def fee_test(totals):
 
 
 def reasons(findings):
-    """One line per code and feature. Both programs report FUTURE_DATA, so repeats are dropped."""
-    seen, kept = set(), []
+    """One line per different finding, with every row it was found on, so nothing is dropped.
+
+    Two findings share a line only if code, feature, file and message are all the same.
+    """
+    kept = {}
     for f in findings:
-        key = f["code"], f.get("feature")
-        if key not in seen:
-            seen.add(key)
-            section, plain = CODES.get(f["code"], ("records", f["message"]))
-            kept.append({"code": f["code"], "feature": f.get("feature"), "section": section,
-                         "severity": f["severity"], "plain": plain, "detail": f["message"]})
-    return kept
+        file = f.get("file", "ledger")
+        section, plain = CODES.get(f["code"], ("records", f["message"]))
+        line = kept.setdefault((f["code"], f.get("feature"), file, f["message"]), {
+            "code": f["code"], "feature": f.get("feature"), "section": section, "severity": f["severity"],
+            "plain": plain, "file": file, "rows": [], "message": f["message"],
+            "detail": f["message"] if f["code"] in DETAILED else None})
+        line["rows"].append(f["row"])
+    return list(kept.values())
 
 
 def arrange(result, checked, facts):
     """Group the programs' findings by trade. Categories are read from their output, not decided."""
     split = result.get("provenance")
-    found = result["findings"] + (split or checked or {"findings": []})["findings"]
     if split:
         failed, unverified = set(split["failed"]["trade_reasons"]), set(split["unverified"]["trade_reasons"])
     elif checked:
         failed, unverified = set(checked["trades_failed"]), set(checked["trades_unchecked"])
     else:
         failed, unverified = set(), set()
-    excluded = {f["trade_id"] for f in result["findings"] if f["severity"] == "error"}
 
-    by_trade = {}
+    def key(f):
+        """("trade", ID), or ("row", file, number) without an ID. No ID can equal a row's key."""
+        return ("trade", f["trade_id"]) if f["trade_id"] else ("row", f.get("file", "ledger"), f["row"])
+
+    # Both programs report FUTURE_DATA for the same ledger row. That is one fact, shown once.
+    known = {f["row"] for f in result["findings"] if f["code"] == "FUTURE_DATA"}
+    found = result["findings"] + [
+        f for f in (split or checked or {"findings": []})["findings"]
+        if not (f["code"] == "FUTURE_DATA" and f["file"] == "ledger" and f["row"] in known)]
+    excluded = {key(f) for f in result["findings"] if f["severity"] == "error"}
+
+    groups = {}
     for f in found:
-        # A row without a trade ID cannot be grouped with other rows.
-        key = f["trade_id"] or f"{f.get('file', 'ledger')} row {f['row']}"
-        entry = by_trade.setdefault(key, {"id": f["trade_id"], "rows": [], "findings": []})
-        entry["findings"].append(f)
-        if f.get("file", "ledger") == "ledger" and f["row"] not in entry["rows"]:
-            entry["rows"].append(f["row"])
+        groups.setdefault(key(f), []).append(f)
     trades = []
-    for entry in by_trade.values():
-        tid = entry["id"]
-        errors = any(f["severity"] == "error" for f in entry["findings"])
-        status = ("excluded" if tid in excluded else "failed" if tid in failed
-                  else "unverified" if tid in unverified else "unmatched" if errors else "warning")
-        trades.append({"id": tid, "rows": sorted(entry["rows"]), "status": status,
-                       "reasons": reasons(entry["findings"])})
+    for group, findings in groups.items():
+        tid = group[1] if group[0] == "trade" else ""
+        errors = any(f["severity"] == "error" for f in findings)
+        status = ("excluded" if group in excluded else "failed" if tid and tid in failed
+                  else "unverified" if tid and tid in unverified else "unmatched" if errors else "warning")
+        trades.append({"id": tid, "status": status, "reasons": reasons(findings),
+                       "rows": sorted({f["row"] for f in findings if f.get("file", "ledger") == "ledger"})})
     order = ["excluded", "failed", "unverified", "unmatched", "warning"]
     trades.sort(key=lambda t: order.index(t["status"]))  # Stable, so file order is kept.
     return {
@@ -282,7 +293,8 @@ def report(view, names, version, made_at):
         rows = ", ".join(map(str, t["rows"]))
         out += [f"[{names_of[t['status']]}] {one_line(t['id']) or '(no trade ID)'}" + (f" (row {rows})" if rows else "")]
         out += [f"    {r['code']}: {r['plain']}" + (f" Input: {one_line(r['feature'])}." if r["feature"] else "")
-                + (f" ({one_line(r['detail'])})" if r["code"] in ("INVALID_RECORD", "UNUSABLE_LEDGER_ROW") else "")
+                + (f" ({one_line(r['detail'])})" if r["detail"] else "")
+                + (f" [feature file row {', '.join(map(str, r['rows']))}]" if r["file"] == "features" else "")
                 for r in t["reasons"]]
     if not view["trades"]:
         out += ["None."]
