@@ -10,6 +10,8 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
+from bootstrap import day_bootstrap
+
 REQUIRED = {
     "trade_id", "symbol", "side", "data_asof", "signal_time", "entry_time",
     "exit_time", "entry_price", "exit_price", "quantity", "multiplier", "fees",
@@ -28,7 +30,7 @@ def number(value, minimum=None):
         raise ValueError("invalid finite numeric value")
     return x
 
-def audit(path, drop_best=5):
+def audit(path, drop_best=5, bootstrap=0, confidence=0.95, seed=0, day_timezone="UTC"):
     path = Path(path)
     raw = path.read_bytes()
     findings, trades, seen = [], [], set()
@@ -116,7 +118,7 @@ def audit(path, drop_best=5):
         drawdown = max(drawdown, peak-equity)
     wins, losses = sum(v > 0 for v in pnl), sum(v < 0 for v in pnl)
     r_values = [t["net"]/t["risk"] for t in trades if t["risk"] is not None]
-    return {
+    result = {
         "sha256": hashlib.sha256(raw).hexdigest(),
         "valid_trades": len(trades), "wins": wins, "losses": losses,
         "flat": len(pnl)-wins-losses, "win_rate": wins/len(pnl) if pnl else None,
@@ -136,16 +138,29 @@ def audit(path, drop_best=5):
             "No data completeness, strategy profitability, or statistical edge is certified.",
         ],
     }
+    if bootstrap:
+        result["day_bootstrap"] = day_bootstrap(trades, bootstrap, confidence, seed, day_timezone)
+        result["limitations"].append(
+            "Bootstrap intervals assume days are independent and alike; they do not correct "
+            "for biased data, for trying many strategies, or for changing markets.")
+    return result
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("csv", type=Path)
     p.add_argument("--drop-best", type=int, default=5)
+    p.add_argument("--bootstrap", type=int, default=0, metavar="N",
+                   help="add whole-day bootstrap intervals from N resamples (off by default)")
+    p.add_argument("--confidence", type=float, default=0.95, help="interval level, default 0.95")
+    p.add_argument("--seed", type=int, default=0, help="random seed, default 0")
+    p.add_argument("--day-timezone", default="UTC", metavar="ZONE",
+                   help="time zone that defines a day, such as America/New_York (default UTC)")
     args = p.parse_args()
     if args.drop_best < 0:
         p.error("--drop-best must be nonnegative")
     try:
-        result = audit(args.csv, args.drop_best)
+        result = audit(args.csv, args.drop_best, args.bootstrap, args.confidence,
+                       args.seed, args.day_timezone)
     except (OSError, ValueError) as exc:
         p.exit(2, f"Audit failed: {exc}\n")
     print(json.dumps(result, indent=2, allow_nan=False))
