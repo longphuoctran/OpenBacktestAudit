@@ -2,13 +2,28 @@
 
 An early-stage, dependency-free Python toolkit for checking the integrity of closed-trade backtest ledgers. The goal is to make systematic research easier to reproduce and less prone to misleading results. This is a research utility, not a trading engine or investment recommendation.
 
-## Quick start (Python 3.10+)
+## Quick start
+
+You need Python 3.10 or newer and nothing else. Get the code with git, or with **Code > Download ZIP** on GitHub:
 
 ```sh
+git clone https://github.com/longphuoctran/OpenBacktestAudit.git
+cd OpenBacktestAudit
 python3 audit.py examples/clean.csv --drop-best 1
-python3 audit.py examples/same_day_trades.csv --bootstrap 10000
-python3 -m unittest discover -s tests -v
 ```
+
+On Windows, type `py` instead of `python3`. The audit prints JSON. For this example it shows two valid trades, a `net_pnl` of 5 (it may print as 5.000000000000057) and an empty `findings` list, because nothing is wrong with the file.
+
+Then try the other checks on the examples:
+
+```sh
+python3 audit.py examples/same_day_trades.csv --bootstrap 10000                   # how much could be luck
+python3 provenance.py examples/clean.csv examples/features_lookahead.csv          # finds lookahead, exits 1
+```
+
+For your own trades, make a CSV with the columns under [Input schema](#input-schema) and run `python3 audit.py my_trades.csv`. Look at `findings` before you look at the profit: each one names the row, the trade and the reason.
+
+To run the project's tests: `python3 -m unittest discover -s tests`.
 
 The included CSVs are entirely synthetic. No market data, proprietary rules, actual trades or credentials are included.
 
@@ -82,7 +97,15 @@ Other errors cover invalid or duplicate rows, unknown trades and unusable ledger
 
 ## Limitations
 
-The tool cannot independently prove a model lacked lookahead, that the quote was fresh, that each fill was attainable, that sessions were complete, or that any rule is profitable. Drawdown is based on realized exits only and does not model intratrade exposure or margin. Optional R totals represent only trades with declared risk. No statistical significance or walk-forward performance is certified.
+The tool cannot independently prove a model lacked lookahead, that the quote was fresh, that each fill was attainable, that sessions were complete, or that any rule is profitable. No statistical significance or walk-forward performance is certified.
+
+- **Declared data only:** every check compares what the files say. False or missing declarations pass unnoticed, and prices without a quote are not checked.
+- **Closed trades only:** drawdown is based on realized exits and does not model intratrade exposure or margin. Optional R totals represent only trades with declared risk.
+- **Totals and features:** trades that fail `provenance.py`, or that it could not check, are listed there but stay in the totals of `audit.py`.
+- **Luck:** the bootstrap treats days as independent and does not correct for trying many strategies.
+- **Files:** CSV with commas, in UTF-8. Broker exports often lack signal and data times, so those columns have to come from your backtest.
+- **Platforms:** pull requests are tested on Linux with Python 3.10 to 3.14. Windows and macOS are not tested automatically.
+- **Early stage:** options and output fields may still change.
 
 ## Roadmap
 
