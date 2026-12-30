@@ -57,6 +57,8 @@ Required CSV columns: trade_id, symbol, side (long or short), data_asof, signal_
 
 Optional columns: reported_net, initial_risk (positive currency amount), entry_bid, entry_ask, exit_bid, exit_ask. Prices and quantity represent the same instrument/multiplier throughout each trade. All positions must be closed. Currency and P&L convention must be consistent across rows.
 
+Put each trade on one line. A file is refused (exit code 2) if it has no trades, if a quote is not closed properly, or if a field contains a line break, because a stray quote can hide the rows after it. The same applies to feature files, except that one without rows leaves every trade unverified. A row with too few or too many fields is an error for that row.
+
 ## Whole-day bootstrap intervals
 
 `--bootstrap N` adds a `day_bootstrap` section that shows how much the average result could move by chance. It draws whole days at random, with replacement, until it has as many days as the ledger, computes the average, repeats this N times (at least 1000) and reports the middle 95% of those averages. Output is unchanged when the option is left out.
@@ -110,13 +112,13 @@ python3 audit.py examples/mixed_ledger.csv --provenance examples/mixed_features.
 | Failed: at least one provenance error | 1 | +58 |
 | Unverified: no feature rows | 1 | +8 |
 
-The last three always add up to the baseline, and `reconciliation` confirms it. A trade that both fails and lacks features counts as failed. Trades with warnings stay in their category and are also listed under `with_warnings`, so do not add that line to the others.
+The last three add up to the baseline. `reconciliation` compares the totals as printed, and a difference of half a cent or more gives exit code 1. A trade that both fails and lacks features counts as failed. Trades with warnings stay in their category and are also listed under `with_warnings`, so do not add that line to the others.
 
 Rows that fail the ledger checks are listed with their reasons under `excluded_by_ledger_checks`. Their P&L is not totaled.
 
 With `--bootstrap N`, the section also holds separate intervals for baseline and validated trades, using the same settings. They do not test whether screening improves profitability.
 
-Any failed or unverified trade gives exit code 1, and unreadable input gives 2. Without `--provenance`, output and exit codes are unchanged. Validated P&L is not a corrected strategy result: a failed trade usually means the rule needs fixing and the backtest rerunning.
+Any failed or unverified trade gives exit code 1, and unreadable input gives 2. Without `--provenance`, the output has no such section. Validated P&L is not a corrected strategy result: a failed trade usually means the rule needs fixing and the backtest rerunning.
 
 ## Limitations
 

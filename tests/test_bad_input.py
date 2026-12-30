@@ -3,19 +3,23 @@
 Each case is checked in audit.py or provenance.py and, where the page shows it, in the page's report.
 All rows are made up.
 """
+import contextlib
 import csv
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"web"))
 
 import adapter
 from audit import REQUIRED, audit
+from audit import main as audit_main
 from provenance import audit_provenance
 
 TRADE = {"trade_id": "a", "symbol": "SYNTH", "side": "long", "data_asof": "2026-01-05T14:35:00Z",
@@ -124,6 +128,27 @@ class BadInputTests(unittest.TestCase):
                     r = audit(self.write([head, *order, other]))
                     self.assertEqual(r["finding_counts"], {"DUPLICATE_ID": 1, "INVALID_RECORD": 1})
                     self.assertEqual((r["valid_trades"], r["net_pnl"]), (1, 8))
+
+    def test_line_numbers_are_right_after_blank_lines(self):
+        head, good, bad = table(TRADE, [{}, {"trade_id": "b", "side": "buy"}])
+        self.assertEqual(self.found(audit(self.write([head, good, [], bad]))), [(4, "INVALID_RECORD")])
+
+    def test_unclassified_trade_gives_exit_code_1_and_a_reason(self):
+        ledger, features = self.trades({}), self.features({})
+        nothing = {**audit_provenance(ledger, features), "trades_passed": []}
+        out = io.StringIO()
+        with (mock.patch("provenance.audit_provenance", return_value=nothing), contextlib.redirect_stdout(out),
+              mock.patch.object(sys, "argv", ["audit.py", str(ledger), "--provenance", str(features)])):
+            self.assertEqual(audit_main(), 1)
+        self.assertEqual(json.loads(out.getvalue())["provenance"]["unverified"]["trade_reasons"], {"a": ["NOT_CLASSIFIED"]})
+
+    def test_reconciliation_uses_the_printed_digits(self):
+        price = {"entry_price": "0", "multiplier": "1", "fees": "0"}
+        ledger = self.trades({**price, "exit_price": "1000000000000000.125"},
+                             {**price, "trade_id": "late", "side": "short", "exit_price": "1000000000000000"},
+                             {**price, "trade_id": "none", "side": "short", "exit_price": "0.125"})
+        r = audit(ledger, provenance=self.features({}, {"trade_id": "late", **LATE}))["provenance"]
+        self.assertFalse(r["reconciliation"]["reconciled"])
 
     def test_rows_without_an_id_are_not_repeats_of_each_other(self):
         r = audit(self.trades({"trade_id": ""}, {"trade_id": " "}, {}))
