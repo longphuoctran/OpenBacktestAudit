@@ -6,10 +6,11 @@ An early-stage, dependency-free Python toolkit for checking the integrity of clo
 
 ```sh
 python3 audit.py examples/clean.csv --drop-best 1
+python3 audit.py examples/same_day_trades.csv --bootstrap 10000
 python3 -m unittest discover -s tests -v
 ```
 
-The included CSV is entirely synthetic. No market data, proprietary rules, actual trades or credentials are included.
+The included CSVs are entirely synthetic. No market data, proprietary rules, actual trades or credentials are included.
 
 ## What it checks
 
@@ -18,6 +19,7 @@ The included CSV is entirely synthetic. No market data, proprietary rules, actua
 - Long/short net P&L from quantity, multiplier and fees; reported P&L tolerance of one cent.
 - Optional bid/ask completeness, crossed quotes and potentially optimistic fills.
 - Realized wins, losses, net P&L, closed-trade drawdown, doubled fees and removing the best trades.
+- Optional whole-day bootstrap confidence intervals for mean net P&L per trade and per day.
 - SHA-256 of the input file for reproducibility.
 
 Errors exclude affected trades from totals; duplicate IDs are excluded entirely. Warnings do not exclude trades. The CLI exits 1 if record errors exist, 2 for invalid input, 0 otherwise.
@@ -27,6 +29,21 @@ Errors exclude affected trades from totals; duplicate IDs are excluded entirely.
 Required CSV columns: trade_id, symbol, side (long or short), data_asof, signal_time, entry_time, exit_time, entry_price, exit_price, quantity, multiplier, fees (total round trip in account currency). Timestamps must be ISO-8601 with an explicit offset. data_asof means the latest declared availability time of any signal input, **not** a candle's opening time.
 
 Optional columns: reported_net, initial_risk (positive currency amount), entry_bid, entry_ask, exit_bid, exit_ask. Prices and quantity represent the same instrument/multiplier throughout each trade. All positions must be closed. Currency and P&L convention must be consistent across rows.
+
+## Whole-day bootstrap intervals
+
+`--bootstrap N` adds a `day_bootstrap` section that shows how much the average result could move by chance. It draws whole days at random, with replacement, until it has as many days as the ledger, computes the average, repeats this N times (at least 1000) and reports the middle 95% of those averages. Output is unchanged when the option is left out.
+
+Trades on one day often win or lose together because they share one market. Drawing whole days keeps them together, so ten similar trades on one day are not counted as ten independent pieces of evidence.
+
+`examples/same_day_trades.csv` shows the difference. Its 40 days hold three trades each that share a daily move, and it was chosen for this illustration. The average is +2.85 per trade. Drawing single trades would give an interval above zero, while the whole-day interval runs from about -0.4 to +5.9, so this ledger alone does not rule out an average of zero.
+
+- **Day:** the calendar date of the trade's exit, when its P&L is realized. The default is UTC; set another zone with `--day-timezone America/New_York`. Sessions that cross midnight in that zone are split. On Windows, zones other than UTC may need the `tzdata` package.
+- **Repeatable:** the same file, options and `--seed` (default 0) give the same interval.
+- **Level:** `--confidence 0.90` changes the default of 0.95.
+- **Warnings:** the output flags fewer than 30 days with trades and trades held past their entry day. No interval is given for fewer than two days.
+
+The interval assumes that days are independent and that future days resemble past ones. It does not model streaks across days, count days without trades, include excluded rows, or correct for trying many strategies and reporting the best. An interval above zero is not proof of an edge. With few days, percentile intervals tend to be too narrow.
 
 ## Feature provenance check
 
@@ -58,7 +75,8 @@ The tool cannot independently prove a model lacked lookahead, that the quote was
 ## Roadmap
 
 - Cross-check fills with appropriately licensed, user-supplied quotes.
-- Add whole-session bootstrap and walk-forward audit interfaces.
+- Add walk-forward audit interfaces and multiple-testing adjustments.
+- Support session dates that cross midnight in the whole-day bootstrap.
 - Add overlap/exposure and missing-session coverage reports.
 
 Feedback and reproducible synthetic test cases are welcome. Please do not submit brokerage records, API keys, restricted market data or confidential research.
