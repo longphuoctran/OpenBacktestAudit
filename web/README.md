@@ -1,0 +1,59 @@
+# The "Try OpenBacktestAudit" page
+
+The page runs `audit.py`, `bootstrap.py` and `provenance.py` unchanged, in Python compiled for the browser ([Pyodide](https://pyodide.org)). `adapter.py` calls their command line `main()` and arranges what they print. It contains no check of its own.
+
+## Where each number comes from
+
+| On the page | Source |
+|---|---|
+| Reported in your file | Sum of the `reported_net` column over all rows, repeated and faulty ones included. Not checked. Shows "not given" if no row has an amount, and says how many rows do. |
+| Original | `net_pnl` of `audit.py`: recalculated, without rows that have errors and without repeated IDs |
+| Failed, unverified, validated P&L | `audit.py --provenance`, which is [pull request #3](https://github.com/longphuoctran/OpenBacktestAudit/pull/3). Shown only when the switch below says so. |
+| Trades and reasons | The findings of `audit.py` and `provenance.py`, each with its code |
+| Fees at 1 and 2 times | `net_pnl` and `double_fee_net` of `audit.py`. Other levels lie on the line through these two. |
+| Win rate, drawdown, best trades left out, intervals | `audit.py` |
+| Prices without any quote | Counted by `adapter.py`, because `audit.py` skips them without a finding |
+
+Without a feature file no trade is called validated.
+
+## Provenance switch
+
+`settings.js` has one switch, `PROVENANCE`:
+
+- `"off"`: no feature file can be chosen.
+- `"findings"` (now): `provenance.py` lists failed and unverified trades. Validated P&L is shown as waiting for review.
+- `"totals"`: `audit.py --provenance` also gives validated P&L. The build stops if `audit.py` does not have that option.
+
+Change it to `"totals"` after pull request #3 has been independently reviewed and merged.
+
+## What the page loads
+
+Only files from its own site: about 14 MB, most of it Pyodide. `build.py` downloads Pyodide and the time zone data at fixed versions and refuses them if their SHA-256 differs, so visitors contact no other site and no large files are kept in this repository. The host still sees a visitor's IP address, like any website.
+
+Three things keep files on the visitor's computer:
+
+1. No code sends them. They go from the file picker to a worker in the same tab.
+2. The page's Content-Security-Policy makes the browser refuse connections to any other site. The worker is started from a blob, so the policy covers it too.
+3. The worker removes its network functions after loading and before it takes a file.
+
+`THIRD_PARTY.txt` lists the other software in those files, and `licenses/` holds the full license texts. The build copies both to the site. Changing the Pyodide or time zone version means checking that list again.
+
+Nothing is stored: no cookies, no local storage, no analytics.
+
+## Checks
+
+- `python3 -m unittest discover -s tests`: the adapter against the command line, and the page's rules.
+- `node web/check_node.mjs`: twelve synthetic files through the page's Python, compared value by value with the command line.
+- `selfcheck.html` on the built site: the same comparison in a real browser, and a count of the network requests made meanwhile.
+
+## Publishing
+
+Nothing is published automatically. In the repository's Settings, under Pages, choose "GitHub Actions" as the source. Then start the "Publish the try page" workflow by hand from the Actions tab. It runs the tests and the comparison first and stops if either fails.
+
+## Limits
+
+- The checks read declared times and quotes. They cannot show that a fill was legitimate or find future data that the files do not declare.
+- Files over 50 MB are refused. Use the command line for those.
+- Browsers need WebAssembly and module workers. By their published feature lists that is Chrome 80, Safari 15, Firefox 114 or later.
+
+`examples/try_page_*.csv` and `web/cases/` are synthetic. `make_example.py` writes the first two from a seeded random generator, with one fault of each kind planted.
