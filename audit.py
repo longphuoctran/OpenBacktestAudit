@@ -44,8 +44,9 @@ def read_csv(path, required):
                 headers = cells
                 missing = required - set(headers)
                 if missing or len(headers) != len(set(headers)):
+                    repeated = [f"{name!r} (repeated)" for name, count in Counter(headers).items() if count > 1]
                     raise ValueError("missing required columns or repeated headers: "
-                                     + ", ".join(sorted(missing)))
+                                     + ", ".join(sorted(missing) + repeated))
             elif cells:  # Blank lines are skipped.
                 # None marks a record whose number of fields differs from the header.
                 records.append(dict(zip(headers, cells)) if len(cells) == len(headers) else
