@@ -42,7 +42,9 @@ def audit(path, drop_best=5, bootstrap=0, confidence=0.95, seed=0, day_timezone=
         headers = reader.fieldnames or []
         missing = REQUIRED - set(headers)
         if missing or len(headers) != len(set(headers)):
-            raise ValueError("missing required columns or repeated headers: " + ", ".join(sorted(missing)))
+            repeated = [f"{name!r} (repeated)" for name, count in Counter(headers).items() if count > 1]
+            raise ValueError("missing required columns or repeated headers: "
+                             + ", ".join(sorted(missing) + repeated))
         for i, row in enumerate(reader, 2):
             tid = (row.get("trade_id") or "").strip()
             before = len(findings)
