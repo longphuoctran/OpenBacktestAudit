@@ -5,34 +5,28 @@ Python 3.10+, stdlib only. Compares a feature provenance CSV with a trade ledger
 from __future__ import annotations
 
 import argparse
-import csv
-import hashlib
-import io
 import json
 from collections import Counter
 from pathlib import Path
 
-from audit import number, timestamp
+from audit import number, read_csv, timestamp
 
 LEDGER_REQUIRED = {"trade_id", "data_asof", "signal_time"}
 FEATURE_REQUIRED = {"trade_id", "feature", "available_at", "bar_start", "bar_end"}
 
 
-def read_csv(path, required):
-    """Return (sha256, rows). Hash and rows come from the same bytes."""
-    raw = Path(path).read_bytes()
-    reader = csv.DictReader(io.StringIO(raw.decode("utf-8-sig"), newline=""))
-    headers = reader.fieldnames or []
-    missing = required - set(headers)
-    if missing or len(headers) != len(set(headers)):
-        raise ValueError(f"{path}: missing required columns or repeated headers: "
-                         + ", ".join(sorted(missing)))
-    return hashlib.sha256(raw).hexdigest(), list(enumerate(reader, 2))
+def read_file(path, required):
+    try:
+        return read_csv(path, required)
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
 
 
 def audit_provenance(ledger_path, features_path):
-    ledger_hash, ledger_rows = read_csv(ledger_path, LEDGER_REQUIRED)
-    features_hash, feature_rows = read_csv(features_path, FEATURE_REQUIRED)
+    ledger_hash, ledger_rows = read_file(ledger_path, LEDGER_REQUIRED)
+    if not ledger_rows:
+        raise ValueError(f"{ledger_path}: the ledger has no trades")
+    features_hash, feature_rows = read_file(features_path, FEATURE_REQUIRED)
     findings = []
 
     def issue(file, row, trade_id, feature, code, message, severity="error"):
@@ -150,7 +144,7 @@ def main():
     args = p.parse_args()
     try:
         result = audit_provenance(args.ledger, args.features)
-    except (OSError, ValueError, csv.Error) as exc:
+    except (OSError, ValueError) as exc:
         p.exit(2, f"Audit failed: {exc}\n")
     print(json.dumps(result, indent=2, allow_nan=False))
     return int(any(f["severity"] == "error" for f in result["findings"]))
