@@ -9,6 +9,7 @@ import json
 import math
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 
 from bootstrap import day_bootstrap
@@ -26,7 +27,7 @@ def timestamp(value):
     return t.astimezone(timezone.utc)
 
 def read_csv(path, required):
-    """Return (sha256, [(row number, record)]). Hash and records come from the same bytes.
+    """Return (sha256, [(line number, record)]). Hash and records come from the same bytes.
 
     A stray quote can swallow the lines after it, so a file is refused when a quote is not
     closed properly or when a field contains a line break. Otherwise rows could vanish unseen.
@@ -49,13 +50,14 @@ def read_csv(path, required):
                                      + ", ".join(sorted(missing) + repeated))
             elif cells:  # Blank lines are skipped.
                 # None marks a record whose number of fields differs from the header.
-                records.append(dict(zip(headers, cells)) if len(cells) == len(headers) else
-                               {**dict.fromkeys(headers), **dict(zip(headers, cells)), None: cells})
+                record = (dict(zip(headers, cells)) if len(cells) == len(headers) else
+                          {**dict.fromkeys(headers), **dict(zip(headers, cells)), None: cells})
+                records.append((reader.line_num, record))
     except csv.Error as exc:
         raise ValueError(f"malformed CSV near line {reader.line_num}: {exc}") from exc
     if headers is None:
         raise ValueError("missing required columns or repeated headers: " + ", ".join(sorted(required)))
-    return hashlib.sha256(raw).hexdigest(), list(enumerate(records, 2))
+    return hashlib.sha256(raw).hexdigest(), records
 
 def number(value, minimum=None):
     x = float(value)
@@ -125,7 +127,7 @@ def screen(path, features, ledger_sha256, rows, trades, findings, drop_best):
 
     def with_reasons(name):
         return {**brief(groups[name]), "trade_reasons": {
-            t["id"]: sorted(errors[t["id"]]) for t in groups[name]}}
+            t["id"]: sorted(errors[t["id"]]) or ["NOT_CLASSIFIED"] for t in groups[name]}}
 
     kept_rows = {t["row"] for t in trades}
     excluded = [{"row": row, "trade_id": tid,
@@ -137,9 +139,10 @@ def screen(path, features, ledger_sha256, rows, trades, findings, drop_best):
     full = {"baseline": summarize(trades, drop_best),
             "validated": summarize(groups["validated"], drop_best)}
     failed_group, unverified_group = with_reasons("failed"), with_reasons("unverified")
-    # Compare the totals as reported, so rounding in any of them shows up here.
-    difference = math.fsum([full["baseline"]["net_pnl"], -full["validated"]["net_pnl"],
-                            -failed_group["net_pnl"], -unverified_group["net_pnl"]])
+    # Compare the totals exactly as printed, so rounding in any of them shows up here.
+    printed = [Decimal(str(x["net_pnl"])) for x in
+               (full["baseline"], full["validated"], failed_group, unverified_group)]
+    difference = float(printed[0] - sum(printed[1:]))
     report = {
         "features_sha256": checked["features_sha256"],
         "baseline": {"label": "ledger-valid P&L before provenance screening",
@@ -186,14 +189,15 @@ def audit(path, drop_best=5, bootstrap=0, confidence=0.95, seed=0, day_timezone=
         tid = (row.get("trade_id") or "").strip()
         rows.append((i, tid))
         before = len(findings)
+        # Before any other check, so a broken copy still marks the ID as repeated.
+        if tid and tid in seen:
+            issue(i, tid, "DUPLICATE_ID", "trade ID has already appeared")
+        seen.add(tid)
         try:
             if None in row or any(row.get(k) is None for k in REQUIRED):
                 raise ValueError("malformed CSV record")
             if not tid or not (row["symbol"] or "").strip():
                 raise ValueError("trade_id and symbol are required")
-            if tid in seen:
-                issue(i, tid, "DUPLICATE_ID", "trade ID has already appeared")
-            seen.add(tid)
             side = row["side"].strip().lower()
             if side not in ("long", "short"):
                 raise ValueError("side must be long or short")
@@ -301,7 +305,8 @@ def main():
     split = result.get("provenance")
     found = result["findings"] + (split["findings"] if split else [])
     return int(any(f["severity"] == "error" for f in found)
-               or bool(split and not split["reconciliation"]["reconciled"]))
+               or bool(split and (split["failed"]["trades"] or split["unverified"]["trades"]
+                                  or not split["reconciliation"]["reconciled"])))
 
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -126,7 +126,7 @@ The tool cannot independently prove a model lacked lookahead, that the quote was
 
 - **Declared data only:** every check compares what the files say. False or missing declarations pass unnoticed, and prices without a quote are not checked.
 - **Closed trades only:** drawdown is based on realized exits and does not model intratrade exposure or margin. Optional R totals represent only trades with declared risk.
-- **Totals and features:** trades that fail `provenance.py`, or that it could not check, are listed there but stay in the totals of `audit.py`.
+- **Totals and features:** trades that fail `provenance.py`, or that it could not check, stay in the main totals of `audit.py`. Add `--provenance` to see the totals split.
 - **Luck:** the bootstrap treats days as independent and does not correct for trying many strategies.
 - **Files:** CSV with commas, in UTF-8. Broker exports often lack signal and data times, so those columns have to come from your backtest.
 - **Platforms:** pull requests are tested on Linux with Python 3.10 to 3.14. Windows and macOS are not tested automatically.

@@ -132,7 +132,7 @@ class FileIntegrityTests(unittest.TestCase):
     def test_failed_reconciliation_gives_exit_code_1(self):
         import audit as program
         for reconciled, code in ((True, 0), (False, 1)):
-            result = {"findings": [], "provenance": {"findings": [], "reconciliation": {"reconciled": reconciled}}}
+            result = {"findings": [], "provenance": {"findings": [], "failed": {"trades": 0}, "unverified": {"trades": 0}, "reconciliation": {"reconciled": reconciled}}}
             with self.subTest(reconciled), mock.patch.object(program, "audit", return_value=result), \
                     mock.patch.object(sys, "argv", ["audit.py", "x.csv"]), mock.patch("builtins.print"):
                 self.assertEqual(program.main(), code)
