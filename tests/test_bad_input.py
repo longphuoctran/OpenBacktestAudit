@@ -81,6 +81,31 @@ class BadInputTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "repeated headers"):
             audit(self.write([row + row[-1:] for row in table(TRADE, [{}])]))
 
+    def test_repeated_columns_are_named_in_the_message(self):
+        start = "missing required columns or repeated headers: "
+        rows = table(TRADE, [{}])
+        for name, changed, end in (
+                ("one", [row + row[-1:] for row in rows], "'fees' (repeated)"),
+                ("two", [row + row[:1] + row[-1:] for row in rows], "'trade_id' (repeated), 'fees' (repeated)"),
+                ("no name", [row + ["", ""] for row in rows], "'' (repeated)"),
+                ("and one missing", [row[1:] + row[-1:] for row in rows], "trade_id, 'fees' (repeated)")):
+            with self.subTest(name=name):
+                done = self.program("audit.py", self.write(changed))
+                self.assertEqual((done.returncode, done.stdout), (2, ""))
+                self.assertEqual(done.stderr.strip(), "Audit failed: " + start + end)
+
+    def test_provenance_names_repeated_columns(self):
+        trades, features = self.trades({}), self.features({})
+        repeated = [row + row[:1] for row in table(FEATURE, [{}])]
+        ledger = [row + row[:1] for row in table(TRADE, [{}])]
+        for name, paths, bad in (("ledger", (self.write(ledger, "l.csv"), features), 0),
+                                 ("features", (trades, self.write(repeated, "f.csv")), 1)):
+            with self.subTest(name=name):
+                done = self.program("provenance.py", *paths)
+                self.assertEqual((done.returncode, done.stdout), (2, ""))
+                self.assertTrue(done.stderr.strip().endswith(
+                    f"{paths[bad]}: missing required columns or repeated headers: 'trade_id' (repeated)"), done.stderr)
+
     def test_missing_quotes_and_risk_are_not_errors(self):
         extra = {"reported_net": "", "initial_risk": "", "entry_bid": "", "entry_ask": "", "exit_bid": "", "exit_ask": ""}
         r = audit(self.write(table({**TRADE, **extra}, [{}, {"trade_id": "b", "exit_bid": "101"}])))
