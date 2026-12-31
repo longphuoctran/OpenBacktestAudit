@@ -1,5 +1,3 @@
-**Plan:** #
-
 ## What changed and why
 
 ## Proof
