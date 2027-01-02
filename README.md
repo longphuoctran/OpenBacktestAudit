@@ -112,13 +112,13 @@ python3 audit.py examples/mixed_ledger.csv --provenance examples/mixed_features.
 | Failed: at least one provenance error | 1 | +58 |
 | Unverified: no feature rows | 1 | +8 |
 
-The last three add up to the baseline. `reconciliation` compares the totals as printed, and a difference of half a cent or more gives exit code 1. A trade that both fails and lacks features counts as failed. Trades with warnings stay in their category and are also listed under `with_warnings`, so do not add that line to the others.
+The last three add up to the baseline. `reconciliation` compares the totals as printed, and the comparison itself is exact. If a row is missing or the difference is half a cent or more, the audit stops with exit code 2 and an error, and prints no totals. This can happen with very large amounts, because totals are printed with about 16 digits. A trade that both fails and lacks features counts as failed. Trades with warnings stay in their category and are also listed under `with_warnings`, so do not add that line to the others.
 
 Rows that fail the ledger checks are listed with their reasons under `excluded_by_ledger_checks`. Their P&L is not totaled.
 
 With `--bootstrap N`, the section also holds separate intervals for baseline and validated trades, using the same settings. They do not test whether screening improves profitability.
 
-Any failed or unverified trade gives exit code 1, and unreadable input gives 2. Without `--provenance`, the output has no such section. Validated P&L is not a corrected strategy result: a failed trade usually means the rule needs fixing and the backtest rerunning.
+Any failed or unverified trade gives exit code 1, and unreadable input or categories that do not add up give 2. Without `--provenance`, the output has no such section. Validated P&L is not a corrected strategy result: a failed trade usually means the rule needs fixing and the backtest rerunning.
 
 ## Limitations
 

@@ -1,5 +1,7 @@
 """Rows that vanish, totals that do not add up, and hashes of other contents. All rows are made up."""
+import contextlib
 import hashlib
+import io
 import json
 import subprocess
 import sys
@@ -129,13 +131,73 @@ class FileIntegrityTests(unittest.TestCase):
         self.assertEqual((printed, p["reconciliation"]["net_pnl_difference"]), (1, 1))
         self.assertFalse(p["reconciliation"]["reconciled"])
 
-    def test_failed_reconciliation_gives_exit_code_1(self):
+    def unreconciled(self):
+        """Real files whose validated total loses 1, as in the test above."""
+        return (self.ledger(amount("A", "1e16"), amount("D", 1), amount("C", "-1e16")),
+                self.features(feature("A"), feature("D"), late("C")))
+
+    def test_failed_reconciliation_gives_exit_code_2_without_totals(self):
+        ledger, features = self.unreconciled()
+        for extra in ((), ("--bootstrap", 1000)):
+            with self.subTest(extra):
+                self.assert_refused("do not add up .*difference 1\\)", "audit.py", ledger, "--provenance", features, *extra)
+
+    def test_difference_beyond_28_digits_is_not_rounded_away(self):
+        # The baseline prints as 1e28, and so does the validated total: the failed 0.5 is missing.
+        ledger = self.ledger(amount("A", "1e28"), amount("B", 0.5))
+        features = self.features(feature("A"), late("B"))
+        r = audit(ledger, provenance=features)["provenance"]["reconciliation"]
+        self.assertEqual((r["net_pnl_difference"], r["reconciled"]), (-0.5, False))
+        self.assert_refused("difference -0.5", "audit.py", ledger, "--provenance", features)
+
+    def test_same_files_without_provenance_still_give_totals(self):
+        done = self.run_cli("audit.py", self.unreconciled()[0])
+        r = json.loads(done.stdout)
+        self.assertEqual((done.returncode, done.stderr, r["net_pnl"], r["valid_trades"]), (0, "", 1, 3))
+        self.assertNotIn("provenance", r)
+
+    def run_main(self, *args):
         import audit as program
-        for reconciled, code in ((True, 0), (False, 1)):
-            result = {"findings": [], "provenance": {"findings": [], "failed": {"trades": 0}, "unverified": {"trades": 0}, "reconciliation": {"reconciled": reconciled}}}
-            with self.subTest(reconciled), mock.patch.object(program, "audit", return_value=result), \
-                    mock.patch.object(sys, "argv", ["audit.py", "x.csv"]), mock.patch("builtins.print"):
-                self.assertEqual(program.main(), code)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(sys, "argv", ["audit.py", *map(str, args)]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = program.main()
+            except SystemExit as stop:
+                code = stop.code
+        return code, out.getvalue(), err.getvalue()
+
+    def test_lost_or_extra_row_gives_exit_code_2_without_totals(self):
+        # No file is known to cause this, so the list of rows is changed on its way to the split.
+        import audit as program
+        files = self.ledger(trade("A"), trade("B")), "--provenance", self.features(feature("A"), feature("B"))
+        self.assertEqual(self.run_main(*files)[0], 0)
+        split = program.screen
+        for name, change in (("lost", lambda rows: rows[:-1]), ("listed twice", lambda rows: rows + rows[-1:])):
+            def changed(path, features, sha256, rows, *rest):
+                return split(path, features, sha256, change(rows), *rest)
+
+            with self.subTest(name), mock.patch.object(program, "screen", changed):
+                code, out, err = self.run_main(*files)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("do not add up", err)
+
+    def test_one_failed_or_unverified_trade_alone_gives_exit_code_1(self):
+        # Without any finding, so that only the category can cause the exit code.
+        import audit as program
+        for failed, unverified, code in ((0, 0, 0), (1, 0, 1), (0, 1, 1)):
+            result = {"findings": [], "provenance": {
+                "findings": [], "failed": {"trades": failed}, "unverified": {"trades": unverified},
+                "reconciliation": {"reconciled": True}}}
+            with self.subTest(failed=failed, unverified=unverified), \
+                    mock.patch.object(program, "audit", return_value=result):
+                self.assertEqual(self.run_main("x.csv")[0], code)
+
+    def test_failed_trade_keeps_exit_code_1_and_totals(self):
+        done = self.run_cli("audit.py", self.ledger(trade("A"), trade("B")), "--provenance",
+                            self.features(feature("A"), late("B")))
+        p = json.loads(done.stdout)["provenance"]
+        self.assertEqual((done.returncode, p["failed"]["trades"], p["reconciliation"]["reconciled"]), (1, 1, True))
 
     def test_total_too_large_to_print_is_refused(self):
         ledger = self.ledger(amount("A", "1e308"), amount("B", "1e308"))

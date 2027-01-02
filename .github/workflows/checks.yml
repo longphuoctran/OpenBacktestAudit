@@ -45,3 +45,4 @@ jobs:
           python-version: "3.14"
       - run: python web/build.py
       - run: node web/check_node.mjs
+      - run: node web/check_load.mjs

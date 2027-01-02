@@ -9,7 +9,7 @@ import json
 import math
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
-from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 
 from bootstrap import day_bootstrap
@@ -140,9 +140,9 @@ def screen(path, features, ledger_sha256, rows, trades, findings, drop_best):
             "validated": summarize(groups["validated"], drop_best)}
     failed_group, unverified_group = with_reasons("failed"), with_reasons("unverified")
     # Compare the totals exactly as printed, so rounding in any of them shows up here.
-    printed = [Decimal(str(x["net_pnl"])) for x in
+    printed = [Fraction(str(x["net_pnl"])) for x in
                (full["baseline"], full["validated"], failed_group, unverified_group)]
-    difference = float(printed[0] - sum(printed[1:]))
+    difference = printed[0] - sum(printed[1:])  # A fraction is never rounded.
     report = {
         "features_sha256": checked["features_sha256"],
         "baseline": {"label": "ledger-valid P&L before provenance screening",
@@ -162,9 +162,9 @@ def screen(path, features, ledger_sha256, rows, trades, findings, drop_best):
             "ledger_rows": len(rows), "excluded_rows": len(excluded),
             "baseline_trades": len(trades),
             "category_trades": sum(map(len, groups.values())),
-            "net_pnl_difference": difference,
+            "net_pnl_difference": float(difference),
             "reconciled": len(rows) == len(excluded) + sum(map(len, groups.values()))
-                and abs(difference) < 0.005},  # Equal to the cent.
+                and abs(difference) < Fraction(1, 200)},  # Equal to the cent.
         "findings": checked["findings"],
         "finding_counts": checked["finding_counts"],
         "limitations": [
@@ -301,12 +301,16 @@ def main():
         text = json.dumps(result, indent=2, allow_nan=False)
     except (OSError, ValueError, OverflowError) as exc:
         p.exit(2, f"Audit failed: {exc}\n")
-    print(text)
     split = result.get("provenance")
+    if split and not split["reconciliation"]["reconciled"]:
+        r = split["reconciliation"]
+        p.exit(2, "Audit failed: the provenance categories do not add up to the baseline "
+                  f"({r['category_trades']} categorized + {r['excluded_rows']} excluded of {r['ledger_rows']} rows, "
+                  f"net P&L difference {r['net_pnl_difference']:g}), so no totals are shown\n")
+    print(text)
     found = result["findings"] + (split["findings"] if split else [])
     return int(any(f["severity"] == "error" for f in found)
-               or bool(split and (split["failed"]["trades"] or split["unverified"]["trades"]
-                                  or not split["reconciliation"]["reconciled"])))
+               or bool(split and (split["failed"]["trades"] or split["unverified"]["trades"])))
 
 if __name__ == "__main__":
     raise SystemExit(main())

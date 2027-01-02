@@ -1,13 +1,14 @@
 // The page. It shows what adapter.py returns and decides nothing about a trade itself.
 // Text from a file only ever reaches the page through textContent.
 import { PROVENANCE } from "./settings.js";
-import { prepare, runAudit, stop } from "./run.js";
+import { prepare, runAudit, SILENCE, stop } from "./run.js";
 
 const $ = (id) => document.getElementById(id);
 const SHOWN = 200; // rows of the trade table; the report always holds all of them
 const LIMIT_MB = 50;
 let last = null;
 let version = "unknown";
+let halt = null; // ends the wait for the example files
 
 const money = (x) => (x === null || x === undefined ? "none"
   : (x < 0 ? "−" : x > 0 ? "+" : "") + Math.abs(x).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
@@ -281,19 +282,33 @@ async function check(trades, features) {
   busy(false);
 }
 
-async function example(name) {
-  const answer = await fetch(`examples/${name}`);
-  if (!answer.ok) throw new Error(`could not load ${name}`);
-  return new File([await answer.blob()], name, { type: "text/csv" });
+async function example(name, signal) {
+  const answer = await fetch(`examples/${name}`, { signal }).catch(() => null);
+  const data = answer?.ok && await answer.blob().catch(() => null);
+  if (!data) throw new Error(`could not load ${name}. Check your connection and try again.`);
+  return new File([data], name, { type: "text/csv" });
 }
 
 $("example").onclick = async () => {
+  busy(true);
+  $("answer").hidden = true;
+  last = null;
+  status("Loading the synthetic example");
+  const download = new AbortController();
+  const halted = new Promise((_, reject) => { halt = (why) => reject(new Error(why)); });
+  const clock = setTimeout(() => halt(`the example did not arrive within ${SILENCE} seconds. Check your connection and try again.`), SILENCE * 1000);
+  const names = ["try_page_trades.csv", ...(PROVENANCE === "off" ? [] : ["try_page_features.csv"])];
+  let files = null;
   try {
-    const trades = await example("try_page_trades.csv");
-    await check(trades, PROVENANCE === "off" ? null : await example("try_page_features.csv"));
+    files = await Promise.race([halted, Promise.all(names.map((name) => example(name, download.signal)))]);
   } catch (error) {
-    status(`Something went wrong: ${error.message}`, true);
+    download.abort();
+    if (error.message !== "stopped") status(`Something went wrong: ${error.message}`, true);
   }
+  clearTimeout(clock);
+  halt = null;
+  if (files) await check(...files);
+  else busy(false);
 };
 
 $("own").onsubmit = (event) => {
@@ -307,6 +322,7 @@ $("own").onsubmit = (event) => {
 };
 
 $("stop").onclick = () => {
+  halt?.("stopped");
   stop();
   status("Stopped.");
 };
