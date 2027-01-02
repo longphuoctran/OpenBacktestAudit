@@ -169,6 +169,18 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual({t["id"] for t in view["trades"] if t["status"] == "failed"}, set(split["failed"]["trade_reasons"]))
         self.assertEqual({t["id"] for t in view["trades"] if t["status"] == "unverified"}, set(split["unverified"]["trade_reasons"]))
 
+    @unittest.skipUnless(HAS_TOTALS, "audit.py has no --provenance option yet")
+    def test_totals_that_do_not_add_up_are_never_shown(self):
+        def amount(tid, net):
+            return {"trade_id": tid, "entry_price": 0, "exit_price": net, "multiplier": 1, "fees": 0}
+
+        late = {"bar_end": "2026-01-05T15:00:00Z", "available_at": "2026-01-05T15:00:00Z"}
+        view = self.run_rows([amount("a", "1e16"), amount("b", 1), amount("c", "-1e16")],
+                             [{"trade_id": "a"}, {"trade_id": "b"}, {"trade_id": "c", **late}], "totals")
+        self.assertEqual((view["runs"][0]["code"], view["runs"][0]["out"]), (2, ""))
+        self.assertIn("do not add up", view["error"])
+        self.assertEqual(view.keys() & {"original", "split", "fees", "validated_fees"}, set())
+
     def test_unreadable_files_give_a_message(self):
         view = adapter.run(WEB/"cases/missing_column.csv", None, bootstrap=1000)
         self.assertEqual(view["runs"][0]["code"], 2)
