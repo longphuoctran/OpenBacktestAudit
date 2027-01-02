@@ -40,13 +40,21 @@ Three things keep files on the visitor's computer:
 
 Nothing is stored: no cookies, no local storage, no analytics.
 
+## When loading goes wrong
+
+Loading starts when the page opens, and its text shows how many megabytes have arrived. If a file is missing or its download breaks off, the page names the file. If nothing at all arrives for 60 seconds, it gives up (`SILENCE` in `run.js`). A slow download may take longer, as long as data keeps coming. After a failure or **Stop**, nothing keeps running, and pressing the button again starts afresh.
+
+The limit sees data from every file except the program files (`.js` and `.mjs`), which the browser loads by itself. Each of those has to arrive within the 60 seconds. The largest is 1.25 MB before compression.
+
 ## Checks
 
 - `python3 -m unittest discover -s tests`: the adapter against the command line, and the page's rules.
 - `node web/check_node.mjs`: twelve synthetic files through the page's Python, compared value by value with the command line.
+- `node web/check_load.mjs`: the time limit, Stop, retry and clean-up in `run.js`, with a stand-in network and clock.
+- `node web/check_browser.cjs` on the built site: the same and more in Chromium, with slow, missing, interrupted and silent downloads. Needs Playwright.
 - `selfcheck.html` on the built site: the same comparison in a real browser, and a count of the network requests made meanwhile.
 
-The first two run on GitHub for every pull request (`.github/workflows/checks.yml`). That workflow can only read the code and publishes nothing. The third needs a person, before each release:
+The first three run on GitHub for every pull request (`.github/workflows/checks.yml`). That workflow can only read the code and publishes nothing. Run the fourth after changing how the page loads. The last needs a person, before each release:
 
 1. Run `python3 web/build.py`, then `python3 -m http.server --directory _site`.
 2. Open `http://localhost:8000/selfcheck.html` in Chrome and in Safari, and press **Run the comparison**. The result to look for is "All 12 files agree with the command line" and "0 network requests".
